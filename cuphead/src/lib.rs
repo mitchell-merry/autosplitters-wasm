@@ -5,6 +5,9 @@ mod scenes;
 mod settings;
 mod util;
 
+#[cfg(test)]
+mod tests;
+
 use crate::enums::{LevelType, Levels, Mode};
 use crate::memory::Memory;
 use crate::scenes::Scene;
@@ -47,7 +50,6 @@ struct MeasuredState {
     difficulty_ticker_start_time: Option<Instant>,
     difficulty_ticker_end_time: Option<Instant>,
     star_skip_counter: i32,
-    star_skip_counter_decimal: i32,
 }
 
 async fn main() {
@@ -187,25 +189,21 @@ async fn tick<'a>(
 
     let mut is_run_in_progress: bool = false;
     if state() == TimerState::Running && scene == Scene::Scoreboard {
-        monitor_star_skip(memory, measured_state)?;
+        monitor_star_skip(memory, measured_state, settings)?;
     }
     if state() != TimerState::NotRunning && state() != TimerState::Unknown {
         is_run_in_progress = true;
     }
 
     let counter_raw = &format!("{}", measured_state.star_skip_counter);
-    let counter = if settings.display_star_skip_counter_as_decimal {
-        &format!(
-            "{}",
-            f32::trunc((measured_state.star_skip_counter_decimal as f32 / 6.0) * 100.0) / 100.0
-        )
-    } else {
-        counter_raw
-    };
+    let counter = format_star_skip_counter(
+        measured_state.star_skip_counter,
+        settings.display_star_skip_counter_as_decimal,
+    );
 
     // For users to use directly - key matters
     set_variable("Level Time", &format_seconds(time));
-    set_variable("Star Skip Counter", counter);
+    set_variable("Star Skip Counter", &counter);
 
     // For run recap component - key matters
     // Future improvement - make these a setting so we save extra performance?
@@ -297,7 +295,6 @@ async fn tick<'a>(
 
     if state() == TimerState::NotRunning {
         measured_state.star_skip_counter = 0;
-        measured_state.star_skip_counter_decimal = 0;
 
         let should_start =
             // Normal full game
@@ -447,6 +444,7 @@ async fn tick<'a>(
 fn monitor_star_skip(
     memory: &Memory,
     measured_state: &mut MeasuredState,
+    settings: &Settings,
 ) -> Result<(), Box<dyn Error>> {
     let difficulty_ticker_started_counting = memory.difficulty_ticker_started_counting.current()?;
     let difficulty_ticker_finished_counting =
@@ -471,90 +469,47 @@ fn monitor_star_skip(
 
     let diff: Duration = end.duration_since(start);
 
-    let (increase_counter, increase_decimal_counter) = star_skip_increments(
+    measured_state.star_skip_counter += star_skip_increment(
         memory.level.current()?,
         memory.level_difficulty.current()?,
+        settings.legacy_run_and_gun_stars,
         diff,
     );
-
-    measured_state.star_skip_counter += increase_counter;
-    measured_state.star_skip_counter_decimal += increase_decimal_counter;
 
     Ok(())
 }
 
-fn star_skip_increments(level: Levels, difficulty: Mode, diff: Duration) -> (i32, i32) {
+fn format_star_skip_counter(count: i32, decimal: bool) -> String {
+    if decimal {
+        format!("{}", count as f64 / 2.0)
+    } else {
+        count.to_string()
+    }
+}
+
+fn star_skip_increment(
+    level: Levels,
+    difficulty: Mode,
+    legacy_run_and_gun_stars: bool,
+    diff: Duration,
+) -> i32 {
     let difficulty = if difficulty != Mode::Unknown && level.get_type() == LevelType::Platformer {
-        Mode::Normal
+        if legacy_run_and_gun_stars {
+            Mode::Hard
+        } else {
+            Mode::Normal
+        }
     } else {
         difficulty
     };
 
-    // (absolute number of stars skipped, decimal counter increment in sixths)
     match difficulty {
-        // simple - one skipped star is a full skip
-        Mode::Easy if diff < STAR_SKIP_TIME_FIRST => (1, 6),
-        // regular - two skipped stars is a full skip, one is a half skip
-        Mode::Normal if diff < STAR_SKIP_TIME_FIRST => (2, 6),
-        Mode::Normal if diff < STAR_SKIP_TIME_SECOND => (1, 3),
-        // expert - each skipped star saves half a second
-        Mode::Hard if diff < STAR_SKIP_TIME_FIRST => (3, 9),
-        Mode::Hard if diff < STAR_SKIP_TIME_SECOND => (2, 6),
-        Mode::Hard if diff < STAR_SKIP_TIME_THIRD => (1, 3),
-        // did not skip stars so don't increase counter
-        _ => (0, 0),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn star_skip_counts_follow_difficulty_and_timing() {
-        let cases = [
-            (Mode::Easy, 0, (1, 6)),
-            (Mode::Easy, 100, (0, 0)),
-            (Mode::Normal, 0, (2, 6)),
-            (Mode::Normal, 100, (1, 3)),
-            (Mode::Normal, 600, (0, 0)),
-            (Mode::Hard, 0, (3, 9)),
-            (Mode::Hard, 100, (2, 6)),
-            (Mode::Hard, 600, (1, 3)),
-            (Mode::Hard, 1100, (0, 0)),
-            (Mode::Unknown, 0, (0, 0)),
-        ];
-        for (difficulty, millis, expected) in cases {
-            assert_eq!(
-                star_skip_increments(Levels::Veggies, difficulty, Duration::from_millis(millis)),
-                expected
-            );
-        }
-    }
-
-    #[test]
-    fn run_and_gun_always_has_two_stars() {
-        let levels = [
-            Levels::Platforming_Level_1_1,
-            Levels::Platforming_Level_1_2,
-            Levels::Platforming_Level_2_1,
-            Levels::Platforming_Level_2_2,
-            Levels::Platforming_Level_3_1,
-            Levels::Platforming_Level_3_2,
-        ];
-        for level in levels {
-            for difficulty in [Mode::Easy, Mode::Normal, Mode::Hard] {
-                for (millis, expected) in [(0, (2, 6)), (100, (1, 3)), (600, (0, 0))] {
-                    assert_eq!(
-                        star_skip_increments(level, difficulty, Duration::from_millis(millis)),
-                        expected
-                    );
-                }
-            }
-            assert_eq!(
-                star_skip_increments(level, Mode::Unknown, Duration::ZERO),
-                (0, 0)
-            );
-        }
+        Mode::Easy if diff < STAR_SKIP_TIME_FIRST => 1,
+        Mode::Normal if diff < STAR_SKIP_TIME_FIRST => 2,
+        Mode::Normal if diff < STAR_SKIP_TIME_SECOND => 1,
+        Mode::Hard if diff < STAR_SKIP_TIME_FIRST => 3,
+        Mode::Hard if diff < STAR_SKIP_TIME_SECOND => 2,
+        Mode::Hard if diff < STAR_SKIP_TIME_THIRD => 1,
+        _ => 0,
     }
 }

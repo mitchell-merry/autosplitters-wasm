@@ -81,13 +81,18 @@ pub struct Settings {
     /// Starts when you enter an isle from a set of predefined locations.
     pub start_isle_enter: bool,
 
-    /// Display Star Skip Counter in decimal notation (half = 0.5, full = 1.0)
+    /// Display Star Skip Counter in decimal notation (one skipped star = 0.5)
     ///
     /// For expert mode, 1 star = 0.5, 2 stars = 1.0, 3 stars = 1.5.
-    /// Run 'n Gun levels have two stars, even in expert runs.
     /// If unchecked, each Partial Star Skipped will add 1 to the counter for each star that was skipped.
     #[default = true]
     pub display_star_skip_counter_as_decimal: bool,
+
+    /// Playing on Legacy (version 1.0)
+    ///
+    /// Run 'n Gun levels have three stars in version 1.0 and two in later versions.
+    #[default = false]
+    pub legacy_run_and_gun_stars: bool,
 
     /// Choose when to split
     #[heading_level = 0]

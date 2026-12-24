@@ -58,7 +58,7 @@ jobs:
         uses: bytecodealliance/actions/wasmtime/setup@v1
 
       - name: Run tests
-        run: CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime cargo test -p cuphead --locked
+        run: CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime -W unknown-imports-trap" cargo test -p cuphead --locked
 
   build:
     name: Check compilation
