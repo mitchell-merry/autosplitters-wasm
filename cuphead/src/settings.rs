@@ -83,7 +83,8 @@ pub struct Settings {
 
     /// Display Star Skip Counter in decimal notation (half = 0.5, full = 1.0)
     ///
-    /// For expert mode, 1 star = 0.33, 2 stars = 0.66, 3 stars = 1.0.
+    /// For expert mode, 1 star = 0.5, 2 stars = 1.0, 3 stars = 1.5.
+    /// Run 'n Gun levels have two stars, even in expert runs.
     /// If unchecked, each Partial Star Skipped will add 1 to the counter for each star that was skipped.
     #[default = true]
     pub display_star_skip_counter_as_decimal: bool,

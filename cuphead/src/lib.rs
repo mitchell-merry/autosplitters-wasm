@@ -5,7 +5,7 @@ mod scenes;
 mod settings;
 mod util;
 
-use crate::enums::Mode;
+use crate::enums::{LevelType, Levels, Mode};
 use crate::memory::Memory;
 use crate::scenes::Scene;
 use crate::settings::Settings;
@@ -471,23 +471,90 @@ fn monitor_star_skip(
 
     let diff: Duration = end.duration_since(start);
 
-    // (absolute number of stars skipped, stars skipped as a fraction of 6)
-    let (increase_counter, increase_decimal_counter) = match memory.level_difficulty.current()? {
-        // simple - one skipped star is a full skip (6)
-        Mode::Easy if diff < STAR_SKIP_TIME_FIRST => (1, 6),
-        // regular - two skipped stars is a full skip (6), one is a half skip (3 = 6/2)
-        Mode::Normal if diff < STAR_SKIP_TIME_FIRST => (2, 6),
-        Mode::Normal if diff < STAR_SKIP_TIME_SECOND => (1, 3),
-        // regular - three skipped star is a full skip (6), one is a third skip (2 = 6/3)
-        Mode::Hard if diff < STAR_SKIP_TIME_FIRST => (3, 6),
-        Mode::Hard if diff < STAR_SKIP_TIME_SECOND => (2, 4),
-        Mode::Hard if diff < STAR_SKIP_TIME_THIRD => (1, 2),
-        // did not skip stars so don't increase counter
-        _ => (0, 0),
-    };
+    let (increase_counter, increase_decimal_counter) = star_skip_increments(
+        memory.level.current()?,
+        memory.level_difficulty.current()?,
+        diff,
+    );
 
     measured_state.star_skip_counter += increase_counter;
     measured_state.star_skip_counter_decimal += increase_decimal_counter;
 
     Ok(())
+}
+
+fn star_skip_increments(level: Levels, difficulty: Mode, diff: Duration) -> (i32, i32) {
+    let difficulty = if difficulty != Mode::Unknown && level.get_type() == LevelType::Platformer {
+        Mode::Normal
+    } else {
+        difficulty
+    };
+
+    // (absolute number of stars skipped, decimal counter increment in sixths)
+    match difficulty {
+        // simple - one skipped star is a full skip
+        Mode::Easy if diff < STAR_SKIP_TIME_FIRST => (1, 6),
+        // regular - two skipped stars is a full skip, one is a half skip
+        Mode::Normal if diff < STAR_SKIP_TIME_FIRST => (2, 6),
+        Mode::Normal if diff < STAR_SKIP_TIME_SECOND => (1, 3),
+        // expert - each skipped star saves half a second
+        Mode::Hard if diff < STAR_SKIP_TIME_FIRST => (3, 9),
+        Mode::Hard if diff < STAR_SKIP_TIME_SECOND => (2, 6),
+        Mode::Hard if diff < STAR_SKIP_TIME_THIRD => (1, 3),
+        // did not skip stars so don't increase counter
+        _ => (0, 0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn star_skip_counts_follow_difficulty_and_timing() {
+        let cases = [
+            (Mode::Easy, 0, (1, 6)),
+            (Mode::Easy, 100, (0, 0)),
+            (Mode::Normal, 0, (2, 6)),
+            (Mode::Normal, 100, (1, 3)),
+            (Mode::Normal, 600, (0, 0)),
+            (Mode::Hard, 0, (3, 9)),
+            (Mode::Hard, 100, (2, 6)),
+            (Mode::Hard, 600, (1, 3)),
+            (Mode::Hard, 1100, (0, 0)),
+            (Mode::Unknown, 0, (0, 0)),
+        ];
+        for (difficulty, millis, expected) in cases {
+            assert_eq!(
+                star_skip_increments(Levels::Veggies, difficulty, Duration::from_millis(millis)),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn run_and_gun_always_has_two_stars() {
+        let levels = [
+            Levels::Platforming_Level_1_1,
+            Levels::Platforming_Level_1_2,
+            Levels::Platforming_Level_2_1,
+            Levels::Platforming_Level_2_2,
+            Levels::Platforming_Level_3_1,
+            Levels::Platforming_Level_3_2,
+        ];
+        for level in levels {
+            for difficulty in [Mode::Easy, Mode::Normal, Mode::Hard] {
+                for (millis, expected) in [(0, (2, 6)), (100, (1, 3)), (600, (0, 0))] {
+                    assert_eq!(
+                        star_skip_increments(level, difficulty, Duration::from_millis(millis)),
+                        expected
+                    );
+                }
+            }
+            assert_eq!(
+                star_skip_increments(level, Mode::Unknown, Duration::ZERO),
+                (0, 0)
+            );
+        }
+    }
 }
